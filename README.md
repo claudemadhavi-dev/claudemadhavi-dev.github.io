@@ -2,7 +2,7 @@
 
 Live at **https://claudemadhavi-dev.github.io**
 
-The whole site is one file, `index.html`. There's no build step: edit it, commit, and GitHub Pages republishes within a minute or two.
+The home page is one file, `index.html`. The Car Negotiation Agent has its own page and code in `car-negotiation-agent/`. There's no build step: edit it, commit, and GitHub Pages republishes within a minute or two.
 
 ## How to edit
 

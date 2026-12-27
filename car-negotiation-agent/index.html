@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car Negotiation Agent · Madhavi Adusumilli</title>
+<meta name="description" content="Compare dealer quotes, see what a lease or loan really costs, and get a negotiation plan with emails you can send.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="../">Madhavi Adusumilli</a>
+    <a class="back" href="../#building">All projects</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="intro">
+    <h1>Car Negotiation Agent</h1>
+    <p>Enter the quotes dealers sent you. You'll see what each one really costs, what looks off, and what to ask for next, with an email ready for each dealer.</p>
+    <p class="note" id="sample-note">You're looking at made-up example quotes. <button type="button" class="link" id="clear">Start with my own quotes</button></p>
+  </section>
+
+  <section aria-labelledby="h-you">
+    <h2 id="h-you">Your situation</h2>
+    <div class="fields" id="settings"></div>
+  </section>
+
+  <section aria-labelledby="h-quotes">
+    <h2 id="h-quotes">Dealer quotes</h2>
+    <p class="hint">Use quotes for the same model and trim. If a dealer won't give the money factor or APR, leave it blank and enter the monthly payment. It will be worked out for you.</p>
+    <div id="quotes"></div>
+    <div class="actions">
+      <button type="button" class="btn" id="add-lease">Add a lease quote</button>
+      <button type="button" class="btn" id="add-loan">Add a loan quote</button>
+    </div>
+  </section>
+
+  <div id="results"></div>
+
+  <footer>
+    <p>Everything runs in your browser. Your numbers are saved on this device only and aren't sent anywhere.</p>
+    <p>These are estimates, not financial or legal advice. Taxes, fees and incentives vary by state and lender, so check them against the contract before you sign.</p>
+    <p><a href="https://github.com/claudemadhavi-dev/claudemadhavi-dev.github.io/tree/main/car-negotiation-agent">Code and the Claude agent on GitHub</a></p>
+  </footer>
+</main>
+<noscript><p class="wrap">This tool needs JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
