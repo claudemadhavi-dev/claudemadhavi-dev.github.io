@@ -1,0 +1,16 @@
+{
+  "name": "car-negotiation-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Compares dealer quotes, works out lease and loan economics, and writes a negotiation plan.",
+  "type": "module",
+  "scripts": {
+    "start": "node agent.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "zod": "^4.6.7"
+  }
+}
