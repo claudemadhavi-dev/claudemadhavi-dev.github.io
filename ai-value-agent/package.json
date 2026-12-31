@@ -1,0 +1,16 @@
+{
+  "name": "ai-value-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Measures what AI initiatives are worth and recommends which to scale, iterate, test or stop.",
+  "type": "module",
+  "scripts": {
+    "start": "node agent.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "zod": "^4.6.7"
+  }
+}
