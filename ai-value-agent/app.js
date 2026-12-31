@@ -1,7 +1,7 @@
-import { analyze, chanceText, usd, DECISIONS, DEFAULT_SETTINGS, DESIGNS, METRICS } from "./engine.js";
+import { analyze, chanceText, usd, DECISIONS, DEFAULT_SETTINGS, DESIGNS, LINKS, METRICS, MOTIONS } from "./engine.js";
 import { SAMPLE } from "./sample.js";
 
-const STORE = "ai-value-agent:v1";
+const STORE = "ai-value-agent:v2";
 const $ = (id) => document.getElementById(id);
 const pct = (n, d = 0) => `${n.toFixed(d)}%`;
 
@@ -19,25 +19,29 @@ function el(tag, props = {}, ...children) {
 
 const SETTING_FIELDS = [
   { key: "grossMargin", label: "Gross margin %" },
-  { key: "hourlyCost", label: "Cost of a staff hour $" },
+  { key: "yearsCounted", label: "Years of revenue per contract" },
+  { key: "hourlyCost", label: "Cost of a seller's hour $" },
   { key: "realization", label: "Saved hours put to good use %" },
   { key: "amortizeYears", label: "Years to spread build cost" },
   { key: "scaleAt", label: "Scale at this chance of paying off %" },
   { key: "stopAt", label: "Stop at this chance %" },
-  { key: "overlap", label: "Credit when two tools claim one outcome %" },
+  { key: "overlap", label: "Credit when two workflows claim one outcome %" },
   { key: "adoptionTarget", label: "Weekly use that counts as adopted %" },
-  { key: "priorRate", label: "Typical true lift, rates and dollars %" },
-  { key: "priorHours", label: "Typical true cut in time %" },
+  { key: "priorRate", label: "Typical true lift in sales results %" },
+  { key: "priorHours", label: "Typical true cut in hours %" },
 ];
 
-function initiativeFields(x) {
+function workflowFields(x) {
   const rate = x.metric === "rate";
-  const unit = rate ? "%" : x.metric === "hours" ? "hours" : "$";
+  const unit = rate ? "%" : x.metric === "amount" ? "$" : x.metric;
   const before = x.design === "prepost" || x.design === "survey";
   return [
     { key: "name", label: "Name", text: true, wide: true },
-    { key: "team", label: "Team", text: true },
-    { key: "outcome", label: "Outcome it improves", text: true, placeholder: "Win rate" },
+    { key: "motion", label: "Sales motion", options: MOTIONS.map((m) => [m, m]) },
+    { key: "outcome", label: "Sales result it should move", text: true, placeholder: "Win rate" },
+    { key: "behavior", label: "What should sellers do differently?", text: true, wide: true, placeholder: "Next meeting booked before the call ends" },
+    { key: "behaviorAi", label: "Do it with AI %" },
+    { key: "behaviorBase", label: "Do it without AI %" },
     { key: "design", label: "How was impact measured?", options: Object.entries(DESIGNS).map(([k, d]) => [k, d.label]), wide: true, redraw: true },
     { key: "metric", label: "What was measured?", options: Object.entries(METRICS).map(([k, m]) => [k, m.label]), wide: true, redraw: true },
     { key: "aiMean", label: `Result with AI (${unit})` },
@@ -51,22 +55,23 @@ function initiativeFields(x) {
     { key: "clusterSize", label: "Units per rep, if reps were assigned" },
     x.clusterSize > 1 && { key: "icc", label: "How alike a rep's units are (0 to 1)" },
     { key: "annualUnits", label: "Units a year at full rollout" },
-    rate && { key: "valuePerUnit", label: "Revenue per conversion $" },
+    (rate || x.metric === "days") && { key: "valuePerUnit", label: "Yearly revenue per win $" },
+    { key: "lagDays", label: "Days until the result shows" },
     { key: "runCost", label: "Running cost a year $" },
-    { key: "oneTimeCost", label: "One-time cost $" },
-    { key: "adoption", label: "Weekly active use %" },
+    { key: "oneTimeCost", label: "Product team build cost $" },
+    { key: "adoption", label: "Sellers using it weekly %" },
     { key: "quality", label: "Outputs that pass review %" },
     { key: "qualityBar", label: "Quality bar %" },
   ].filter(Boolean);
 }
 
-const sampleState = () => ({ sample: true, settings: { ...DEFAULT_SETTINGS, ...SAMPLE.settings }, initiatives: structuredClone(SAMPLE.initiatives) });
+const sampleState = () => ({ sample: true, settings: { ...DEFAULT_SETTINGS, ...SAMPLE.settings }, workflows: structuredClone(SAMPLE.workflows) });
 let state = load() ?? sampleState();
 
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE));
-    return Array.isArray(saved?.initiatives) && saved.settings ? saved : null;
+    return Array.isArray(saved?.workflows) && saved.settings ? saved : null;
   } catch { return null; }
 }
 function changed() {
@@ -93,15 +98,16 @@ function renderSettings() {
   $("settings").replaceChildren(...SETTING_FIELDS.map((f) => field(f, state.settings, changed)));
 }
 
-function initiativeItem(x, i, open) {
-  const name = el("b", {}, x.name || `Initiative ${i + 1}`);
+function workflowItem(x, i, open) {
+  const name = el("b", {}, x.name || `Workflow ${i + 1}`);
   const fields = el("div", { className: "fields" });
-  const draw = () => fields.replaceChildren(...initiativeFields(x).map((f) => field(f, x, onChange)));
+  const draw = () => fields.replaceChildren(...workflowFields(x).map((f) => field(f, x, onChange)));
+  const select = (key) => [...fields.querySelectorAll("select")][["motion", "design", "metric"].indexOf(key)];
   const onChange = (def) => {
-    name.textContent = x.name || `Initiative ${i + 1}`;
+    name.textContent = x.name || `Workflow ${i + 1}`;
     if (def.redraw) {
       draw();
-      [...fields.querySelectorAll("select")][def.key === "design" ? 0 : 1].focus();
+      select(def.key).focus();
     } else if (def.key === "clusterSize") {
       // Show or hide the one dependent field without disturbing the cursor.
       const wants = x.clusterSize > 1, has = fields.dataset.icc === "1";
@@ -117,12 +123,12 @@ function initiativeItem(x, i, open) {
   draw();
   fields.dataset.icc = x.clusterSize > 1 ? "1" : "0";
   return el("details", { className: "item", open },
-    el("summary", {}, name, el("span", {}, x.team || ""), el("span", { className: "error", id: `err-${i}` })),
+    el("summary", {}, name, el("span", {}, x.motion || ""), el("span", { className: "error", id: `err-${i}` })),
     el("div", { className: "body" }, fields,
-      el("button", { type: "button", className: "link", onclick: () => { state.initiatives.splice(i, 1); renderInitiatives(); changed(); } }, "Remove this initiative")));
+      el("button", { type: "button", className: "link", onclick: () => { state.workflows.splice(i, 1); renderWorkflows(); changed(); } }, "Remove this workflow")));
 }
-function renderInitiatives(openIndex = null) {
-  $("initiatives").replaceChildren(...state.initiatives.map((x, i) => initiativeItem(x, i, i === openIndex)));
+function renderWorkflows(openIndex = null) {
+  $("workflows").replaceChildren(...state.workflows.map((x, i) => workflowItem(x, i, i === openIndex)));
 }
 
 function table(head, rows) {
@@ -161,7 +167,7 @@ function chart(rows) {
   const grid = () => ticks.map((t) => el("i", { className: t === 0 ? "zero" : "", style: `left:${at(t)}%` }));
 
   const row = (r) => {
-    const who = el("div", { className: "who" }, r.name, el("span", {}, `${DECISIONS[r.decision].label} · ${r.designLabel}`));
+    const who = el("div", { className: "who" }, r.name, el("span", {}, `${DECISIONS[r.decision].label}${r.measured ? ` · ${r.designLabel}` : ""}`));
     if (!r.measured) return el("div", { className: "row" }, who, el("div", { className: "plot" }, grid(), el("span", { className: "none" }, "Not measured yet")));
     const text = `${r.name}\nSupported by evidence: ${usd(r.net)} a year\n95% range: ${usd(r.netLow)} to ${usd(r.netHigh)}\nAs reported: ${usd(reportedNet(r))}\nChance of covering its cost: ${chanceText(r.chance)}`;
     return el("div", { className: "row", tabIndex: 0, role: "img", "aria-label": text.replaceAll("\n", ". "),
@@ -182,23 +188,37 @@ function chart(rows) {
       el("div", { className: "plot" }, ticks.map((t) => el("span", { className: [min, 0, max].includes(t) ? "" : "mid", style: `left:${at(t)}%` }, t === 0 ? "$0" : usd(t))))));
 }
 
-function resultText(x, r) {
-  if (!r.measured) return "–";
-  const f = (v) => x.metric === "rate" ? pct(v, 1) : x.metric === "hours" ? `${v} h` : `$${v.toLocaleString("en-US")}`;
-  return `${f(x.aiMean)} vs ${f(x.baseMean)}`;
+const inUnits = (x, v) => x.metric === "rate" ? pct(v, 1) : x.metric === "amount" ? `$${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : `${Number(v.toFixed(1))} ${x.metric}`;
+
+const STATE = { yes: ["✓", "Holds"], unclear: ["~", "Unclear"], no: ["✕", "Breaks"], missing: ["–", "Missing"] };
+function chainTable(rows) {
+  const keys = Object.keys(LINKS);
+  return el("div", { className: "scroll chain" }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Workflow"), keys.map((k) => el("th", { scope: "col" }, LINKS[k].label, el("span", {}, LINKS[k].asks))))),
+    el("tbody", {}, rows.map((r) => {
+      const weakest = keys.find((k) => r.chain[k].state !== "yes");
+      return el("tr", {}, el("th", { scope: "row" }, r.name, el("span", {}, r.motion)),
+        keys.map((k) => {
+          const { state: s, text } = r.chain[k];
+          return el("td", { className: `${s}${k === weakest ? " first" : ""}` },
+            el("i", { "aria-hidden": "true" }, STATE[s][0]), el("span", { className: "sr" }, `${STATE[s][1]}: `), text);
+        }));
+    }))));
 }
 
 function caseCard(r) {
-  const x = state.initiatives[r.index];
+  const x = state.workflows[r.index];
   const fact = (k, v) => v !== null && el("div", {}, el("dt", {}, k), el("dd", {}, v));
   return el("article", { className: "case" },
     el("div", { className: "top" }, el("h4", {}, r.name), el("b", {}, r.measured ? `${usd(r.net)} a year after costs` : `Costs ${usd(r.cost)} a year`)),
     el("p", { className: "why" }, r.reason),
-    el("p", {}, r.next),
+    !r.plan && el("p", {}, r.next),
+    r.plan && el("ol", {}, r.plan.map((step) => el("li", {}, step))),
     el("details", {}, el("summary", {}, r.flags.length ? `Evidence and ${r.flags.length} thing${r.flags.length === 1 ? "" : "s"} to check` : "Evidence"),
       el("dl", {},
         fact("How it was measured", r.measured ? r.designLabel : "Not measured"),
-        fact("With AI vs without", resultText(x, r)),
+        r.measured && fact("With AI vs without", `${inUnits(x, x.aiMean)} vs ${inUnits(x, x.baseMean)}`),
+        fact("Needed to break even", r.breakEvenResult !== null ? inUnits(x, r.breakEvenResult) : null),
         fact("Cost a year", usd(r.cost)),
         r.measured && fact("Reported value", usd(r.reported)),
         r.measured && fact("Supported value", usd(r.value)),
@@ -213,11 +233,11 @@ function renderResults() {
   $("sample-note").hidden = !state.sample;
   // A blank or negative assumption falls back to its default.
   const settings = Object.fromEntries(Object.entries(state.settings).filter(([, v]) => typeof v === "number" && v >= 0));
-  const r = analyze(state.initiatives, settings);
-  state.initiatives.forEach((_, i) => { const e = $(`err-${i}`); if (e) e.textContent = r.invalid.find((v) => v.index === i)?.errors[0] ?? ""; });
+  const r = analyze(state.workflows, settings);
+  state.workflows.forEach((_, i) => { const e = $(`err-${i}`); if (e) e.textContent = r.invalid.find((v) => v.index === i)?.errors[0] ?? ""; });
   if (!r.rows.length) {
-    return $("results").replaceChildren(el("section", {}, el("h2", {}, "What the portfolio is worth"),
-      el("p", { className: "hint" }, "Fill in an initiative below. It needs at least a yearly cost and how many units it would reach, plus the revenue per conversion if you measured a rate.")));
+    return $("results").replaceChildren(el("section", {}, el("h2", {}, "What the workflows are worth"),
+      el("p", { className: "hint" }, "Fill in a workflow below. It needs at least a yearly cost, how many units it would reach, and what a win is worth. If it hasn't launched, enter today's result and you'll get a measurement plan.")));
   }
 
   const p = r.portfolio;
@@ -228,31 +248,34 @@ function renderResults() {
     try { await navigator.clipboard.writeText(r.summary); status.textContent = " Copied"; }
     catch { status.textContent = " Couldn't copy. Select the text instead."; }
   };
-  const first = r.testQueue[0];
+  const first = r.testQueue.find((x) => x.measured);
 
   $("results").replaceChildren(...[
-    el("section", {}, el("h2", {}, "What the portfolio is worth"),
+    el("section", {}, el("h2", {}, "What the workflows are worth"),
       el("p", { className: "verdict" }, measured.length
-        ? `Teams report ${usd(p.reported)} a year in value. The evidence supports about ${usd(p.value)}. ${p.spendByDecision.scale > 0 ? `${pct(p.provenShare * 100)} of spend is in initiatives ready to scale.` : "Nothing is ready to scale yet."}`
-        : "Nothing has been measured yet, so there is no value to report."),
+        ? `Taken at face value, these workflows bring in ${usd(p.reported)} a year. The evidence supports about ${usd(p.value)}. ${p.spendByDecision.scale > 0 ? `${pct(p.provenShare * 100)} of spend is in workflows ready to scale.` : "Nothing is ready to scale yet."}`
+        : "Nothing has been measured against a comparison yet, so there is no value to report."),
       el("div", { className: "tiles" },
-        tile("Yearly cost", usd(p.cost), `${p.count} initiative${p.count === 1 ? "" : "s"}`),
-        tile("Reported value", measured.length ? usd(p.reported) : "–", "as teams measured it"),
+        tile("Yearly cost", usd(p.cost), `to build and run ${p.count} workflow${p.count === 1 ? "" : "s"}`),
+        tile("Reported value", measured.length ? usd(p.reported) : "–", "measured lift, taken at face value"),
         tile("Supported value", measured.length ? usd(p.value) : "–", "after allowing for weak evidence and shared credit"),
         tile("Net of cost", measured.length ? usd(p.net) : "–", measured.length ? `95% range ${usd(p.netLow)} to ${usd(p.netHigh)}` : "")),
     ),
+    el("section", {}, el("h2", {}, "Where the value stops"),
+      el("p", { className: "hint" }, "A workflow creates value only if every link holds. The first weak link tells the product team what to fix."),
+      chainTable(r.rows)),
     measured.length > 0 && el("section", {}, el("h2", {}, "Yearly value after costs"),
       el("p", { className: "hint" }, "Where the dot sits far left of the ring, the reported number is ahead of the evidence. A line that crosses zero means it might not pay off."),
       chart(r.rows),
       el("details", { className: "table-view" }, el("summary", {}, "See the numbers as a table"),
-        table(["Initiative", "Decision", "Cost", "Reported", "Supported", "Net", "95% range of net", "Chance it pays"],
+        table(["Workflow", "Decision", "Cost", "Reported", "Supported", "Net", "95% range of net", "Chance it pays"],
           r.rows.map((x) => [x.name, DECISIONS[x.decision].label, usd(x.cost), ...(x.measured ? [usd(x.reported), usd(x.value), usd(x.net), `${usd(x.netLow)} to ${usd(x.netHigh)}`, chanceText(x.chance)] : ["–", "–", "–", "–", "–"])])))),
     el("section", {}, el("h2", {}, "What to do with each one"),
       Object.entries(DECISIONS).map(([key, d]) => {
         const list = r.rows.filter((x) => x.decision === key);
         return list.length > 0 && el("div", { className: "group" },
           el("header", {}, el("h3", {}, d.label), el("span", {}, `${usd(p.spendByDecision[key])} a year. ${d.meaning}`)),
-          key === "test" && list.length > 1 && first.measured && el("p", { className: "hint" }, `Start with ${first.name}. Of the tests that can finish in a reasonable time, it has the most riding on the answer.`),
+          key === "test" && list.length > 1 && first?.test && el("p", { className: "hint" }, `Of the workflows already in use, test ${first.name} first. It has the most riding on the answer.`),
           list.map(caseCard));
       })),
     el("section", {}, el("h2", {}, "Readout for leadership"),
@@ -262,25 +285,25 @@ function renderResults() {
 }
 
 function add() {
-  state.initiatives.push({ name: "", team: "", outcome: "", design: "randomized", metric: "rate" });
-  renderInitiatives(state.initiatives.length - 1);
+  state.workflows.push({ name: "", motion: "New business", behavior: "", outcome: "", design: "randomized", metric: "rate" });
+  renderWorkflows(state.workflows.length - 1);
   changed();
-  $("initiatives").lastElementChild.querySelector("input").focus();
+  $("workflows").lastElementChild.querySelector("input").focus();
 }
 $("add").onclick = add;
 $("clear").onclick = () => {
-  state = { sample: false, settings: { ...DEFAULT_SETTINGS }, initiatives: [] };
+  state = { sample: false, settings: { ...DEFAULT_SETTINGS }, workflows: [] };
   renderSettings();
   add();
 };
 $("download").onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ settings: state.settings, initiatives: state.initiatives }, null, 2)], { type: "application/json" }));
-  el("a", { href: url, download: "ai-portfolio.json" }).click();
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ settings: state.settings, workflows: state.workflows }, null, 2)], { type: "application/json" }));
+  el("a", { href: url, download: "ai-workflows.json" }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
 $("evidence").replaceWith(table(["Evidence", "Possible bias, vs a typical true lift", "Can lead to scale"],
   Object.values(DESIGNS).map((d) => [d.label, d.bias ? `${d.bias}×` : "None", d.causal ? "Yes" : "No, test first"])));
 renderSettings();
-renderInitiatives();
+renderWorkflows();
 renderResults();

@@ -70,7 +70,7 @@ function similarity(arms) {
   return { clusterSize, icc: denominator > 0 ? Math.max(0, Math.min(1, (msb - msw) / denominator)) : 0, clusters };
 }
 
-/** Group sizes, results and spread for one comparison, ready to use as fields of an initiative. */
+/** Group sizes, results and spread for one comparison, ready to use as fields of a workflow. */
 export function measure({ columns, rows }, o) {
   const used = [o.groupColumn, o.outcomeColumn, o.clusterColumn, o.periodColumn].filter(Boolean);
   const missing = used.filter((c) => !columns.includes(c));

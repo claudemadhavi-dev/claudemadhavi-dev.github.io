@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, evaluate, measuredEffect, normalCdf, sampleSize, validateInitiative } from "./engine.js";
+import { analyze, evaluate, measuredEffect, normalCdf, sampleSize, validateWorkflow } from "./engine.js";
 import { parseCsv, describe, measure } from "./data.js";
 import { SAMPLE } from "./sample.js";
 
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
-const winRate = { name: "A", team: "Sales", outcome: "Win rate", design: "randomized", metric: "rate", aiN: 10000, aiMean: 24, baseN: 10000, baseMean: 20,
+const winRate = { name: "A", motion: "New business", outcome: "Win rate", design: "randomized", metric: "rate", aiN: 10000, aiMean: 24, baseN: 10000, baseMean: 20,
   annualUnits: 5000, valuePerUnit: 10000, runCost: 200000, adoption: 90, quality: 95, qualityBar: 90 };
 
 test("normal distribution matches published values", () => {
@@ -63,6 +63,43 @@ test("decisions", () => {
   assert.equal(decide({ aiN: null, aiMean: null, baseN: null, baseMean: null }), "test");
 });
 
+test("a shorter sales cycle counts only as revenue that starts sooner", () => {
+  const r = evaluate({ ...winRate, metric: "days", aiMean: 60, baseMean: 65, sd: 20 });
+  near(r.reported, 5 * 5000 * 10000 * 0.78 / 365, 1e-6);
+});
+
+test("contract revenue scales with the years counted, hours don't", () => {
+  near(evaluate(winRate, { yearsCounted: 3 }).reported, 3 * evaluate(winRate).reported, 1e-3);
+});
+
+test("the chain shows where the value stops", () => {
+  const states = (change) => Object.values(evaluate({ ...winRate, behaviorAi: 60, behaviorBase: 40, ...change }).chain).map((c) => c.state);
+  assert.deepEqual(states({}), ["yes", "yes", "yes", "yes"]);
+  assert.deepEqual(states({ adoption: 20 }), ["no", "yes", "yes", "yes"]);
+  assert.deepEqual(states({ behaviorAi: 40 }), ["yes", "no", "yes", "yes"]);
+  assert.deepEqual(states({ aiMean: 20 }), ["yes", "yes", "no", "no"]);
+  assert.deepEqual(states({ design: "users" }).slice(2), ["unclear", "unclear"]);
+  assert.deepEqual(states({ aiN: null, aiMean: null, behaviorAi: null, behaviorBase: null, adoption: null }), ["missing", "missing", "missing", "missing"]);
+});
+
+test("used but no new habits goes back to the product team", () => {
+  const unclear = { ...winRate, aiN: 300, baseN: 300, aiMean: 21 };
+  assert.equal(evaluate({ ...unclear, behaviorAi: 41, behaviorBase: 40 }).decision, "iterate");
+  assert.equal(evaluate({ ...unclear, behaviorAi: 70, behaviorBase: 40 }).decision, "test");
+});
+
+test("a workflow that hasn't launched gets a plan from its baseline", () => {
+  const x = { ...winRate, aiN: null, aiMean: null, baseN: null };
+  assert.deepEqual(validateWorkflow(x), []);
+  const r = evaluate(x);
+  assert.equal(r.measured, false);
+  // $200K / (5,000 x $10,000 x 78%) is 0.51 points
+  near(r.breakEvenResult, 20 + 100 * 200000 / (5000 * 10000 * 0.78), 1e-9);
+  assert.ok(r.test.perGroup > 0 && r.plan.length === 5);
+  assert.ok(evaluate({ ...x, lagDays: 70 }).test.weeks === r.test.weeks + 10);
+  assert.equal(evaluate({ ...x, runCost: 1e9 }).breakEvenResult, null);
+});
+
 test("a broken randomization split is flagged", () => {
   const titles = (x) => analyze([x]).rows[0].flags.map((f) => f.title);
   assert.ok(titles({ ...winRate, aiN: 11000, baseN: 9000, aiShare: 50 }).includes("Groups are the wrong size"));
@@ -82,14 +119,14 @@ test("sample size matches the standard formula", () => {
 });
 
 test("incomplete input gives an error, not a number", () => {
-  assert.ok(validateInitiative({ ...winRate, baseN: null }).length);
-  assert.ok(validateInitiative({ ...winRate, metric: "hours" }).length);
-  assert.ok(validateInitiative({}).length);
+  assert.ok(validateWorkflow({ ...winRate, baseN: null }).length);
+  assert.ok(validateWorkflow({ ...winRate, metric: "hours" }).length);
+  assert.ok(validateWorkflow({}).length);
   assert.equal(analyze([{}, winRate]).rows.length, 1);
 });
 
-test("the example portfolio is complete and covers every decision", () => {
-  const r = analyze(SAMPLE.initiatives, SAMPLE.settings);
+test("the example company is complete and covers every decision", () => {
+  const r = analyze(SAMPLE.workflows, SAMPLE.settings);
   assert.equal(r.invalid.length, 0);
   assert.deepEqual([...new Set(r.rows.map((x) => x.decision))], ["scale", "iterate", "test", "stop"]);
   assert.doesNotMatch(r.summary, /NaN|undefined|Infinity/);

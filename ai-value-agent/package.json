@@ -2,7 +2,7 @@
   "name": "ai-value-agent",
   "version": "1.0.0",
   "private": true,
-  "description": "Measures what AI initiatives are worth and recommends which to scale, iterate, test or stop.",
+  "description": "Shows the value of AI workflows built for a sales team, from seller use to revenue.",
   "type": "module",
   "scripts": {
     "start": "node agent.js",

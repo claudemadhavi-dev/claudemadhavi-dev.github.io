@@ -1,4 +1,4 @@
-// Measures what each AI initiative is worth and recommends scale, iterate, test or stop.
+// Traces each AI workflow from seller use to sales results to money, and recommends scale, iterate, test or stop.
 // No dependencies: the web page and the Claude agent both use this file.
 
 // bias: how far this kind of evidence can miss for reasons a bigger sample won't fix,
@@ -14,28 +14,32 @@ export const DESIGNS = {
 };
 
 export const METRICS = {
-  rate: { label: "Conversion or retention rate", prior: "priorRate" },
-  hours: { label: "Hours spent on the work (lower is better)", prior: "priorHours", lowerIsBetter: true },
-  amount: { label: "Dollars per unit", prior: "priorRate" },
+  rate: { label: "Win, meeting, expansion or renewal rate", prior: "priorRate" },
+  amount: { label: "Contract value per deal", prior: "priorRate" },
+  days: { label: "Sales cycle in days (lower is better)", prior: "priorRate", lowerIsBetter: true },
+  hours: { label: "Seller hours spent (lower is better)", prior: "priorHours", lowerIsBetter: true },
 };
+
+export const MOTIONS = ["Prospecting", "New business", "Expansion", "Renewal", "All selling"];
 
 export const DEFAULT_SETTINGS = {
   grossMargin: 78, // % of revenue kept
-  hourlyCost: 95, // loaded cost of an hour, $
+  yearsCounted: 1, // years of subscription revenue credited to each contract
+  hourlyCost: 95, // loaded cost of a seller's hour, $
   realization: 40, // % of saved hours that turn into productive work
   amortizeYears: 2, // spread one-time build cost over this many years
   scaleAt: 80, // scale when the chance of paying off reaches this %
   stopAt: 20, // stop when it falls to this %
-  overlap: 50, // % of value counted when initiatives share a team and an outcome
+  overlap: 50, // % of value counted when workflows share a sales motion and an outcome
   adoptionTarget: 80, // % weekly active use that counts as fully adopted
-  priorRate: 10, // typical size of a true lift, %: relative for dollars, change in odds for rates
-  priorHours: 30, // typical relative cut in time on task, %
+  priorRate: 10, // typical size of a true lift, %: relative for dollars and days, change in odds for rates
+  priorHours: 30, // typical relative cut in seller hours, %
 };
 
 export const DECISIONS = {
   scale: { label: "Scale", meaning: "Likely to pay off, on sound evidence. Fund the full rollout." },
-  iterate: { label: "Iterate", meaning: "Fix the product or its adoption before spending more." },
-  test: { label: "Test", meaning: "Hold spend where it is until better evidence is in." },
+  iterate: { label: "Iterate", meaning: "Send it back to the product team before spending more." },
+  test: { label: "Test", meaning: "Get a fair comparison before rolling out further." },
   stop: { label: "Stop", meaning: "Unlikely to cover its cost. Reinvest the money." },
 };
 
@@ -52,25 +56,27 @@ export function normalCdf(z) {
 }
 const normalPdf = (z) => Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
 
-export function validateInitiative(x) {
+export function validateWorkflow(x) {
   const errors = [];
   const need = (ok, msg) => { if (!ok) errors.push(msg); };
   need(DESIGNS[x.design], "Choose how the impact was measured");
   need(METRICS[x.metric], "Choose what was measured");
   need(num(x.annualUnits) && x.annualUnits > 0, "Enter how many units a year this would reach");
   need(num(x.runCost) && x.runCost >= 0, "Enter the yearly running cost");
-  if (x.metric === "rate") need(num(x.valuePerUnit) && x.valuePerUnit > 0, "Enter the revenue from one conversion");
-  for (const [k, name] of [["adoption", "Weekly active use"], ["quality", "Quality score"], ["qualityBar", "Quality bar"]]) {
+  if (x.metric === "rate" || x.metric === "days") need(num(x.valuePerUnit) && x.valuePerUnit > 0, "Enter the yearly revenue from one win");
+  for (const [k, name] of [["adoption", "Weekly active use"], ["quality", "Quality score"], ["qualityBar", "Quality bar"], ["behaviorAi", "Behavior with AI"], ["behaviorBase", "Behavior without AI"]]) {
     if (num(x[k])) need(x[k] >= 0 && x[k] <= 100, `${name} must be between 0 and 100%`);
   }
   if (DESIGNS[x.design]?.perUser) need(num(x.adoption), "This design measures users only, so enter weekly active use");
   if (num(x.oneTimeCost)) need(x.oneTimeCost >= 0, "One-time cost can't be negative");
   if (num(x.icc)) need(x.icc >= 0 && x.icc <= 1, "Similarity within a rep must be between 0 and 1");
 
-  const measured = [x.aiN, x.aiMean, x.baseN, x.baseMean];
-  if (measured.some(num)) {
-    need(measured.every(num), "Enter the result and sample size for both groups, or leave all four blank");
-    if (measured.every(num)) {
+  if (num(x.lagDays)) need(x.lagDays >= 0, "Days until the outcome shows can't be negative");
+  need(num(x.behaviorAi) === num(x.behaviorBase), "Enter the behavior for both groups, or leave both blank");
+  // A baseline on its own is fine: that is a workflow being planned, not one that was measured.
+  if ([x.aiN, x.aiMean].some(num)) {
+    need(isMeasured(x), "Enter the result and number of units for both groups, or only the result without AI");
+    if (isMeasured(x)) {
       need(x.aiN >= 2 && x.baseN >= 2, "Each group needs at least 2 units");
       need(x.baseMean > 0, "The comparison result must be above zero");
       need(x.aiMean >= 0, "The result with AI can't be negative");
@@ -78,6 +84,8 @@ export function validateInitiative(x) {
       else need(num(x.sd) && x.sd > 0, "Enter the standard deviation, so the uncertainty can be worked out");
       if (x.design === "did") need(num(x.aiPre) && num(x.basePre), "Enter both groups' results from before launch");
     }
+  } else if (num(x.baseMean)) {
+    need(x.baseMean > 0 && (x.metric !== "rate" || x.baseMean < 100), "The result without AI must be above zero, and below 100% for a rate");
   }
   return errors;
 }
@@ -108,12 +116,24 @@ export function measuredEffect(x) {
   return { effect, se, low: effect - Z95 * se, high: effect + Z95 * se, expected, lift: effect / expected };
 }
 
+/** Did sellers work differently? Shares of the same units, with their sampling error. */
+function behaviorChange(x) {
+  if (![x.behaviorAi, x.behaviorBase, x.aiN, x.baseN].every(num)) return null;
+  const a = x.behaviorAi / 100, b = x.behaviorBase / 100;
+  const se = Math.sqrt((a * (1 - a) / x.aiN + b * (1 - b) / x.baseN) * designEffect(x));
+  return { diff: a - b, low: a - b - Z95 * se, high: a - b + Z95 * se };
+}
+
 /** Dollars a year for one unit of effect, once fully rolled out. */
 function dollarsPerEffect(x, s) {
   const reach = DESIGNS[x.design].perUser ? x.adoption / 100 : 1;
-  const perUnit = x.metric === "rate" ? x.valuePerUnit * (s.grossMargin / 100)
-    : x.metric === "hours" ? s.hourlyCost * (s.realization / 100)
-      : s.grossMargin / 100;
+  const margin = s.grossMargin / 100;
+  const perUnit = {
+    rate: () => x.valuePerUnit * margin * s.yearsCounted,
+    amount: () => margin * s.yearsCounted,
+    days: () => x.valuePerUnit * margin / 365, // each won deal starts paying a day sooner. Nothing more is claimed
+    hours: () => s.hourlyCost * s.realization / 100,
+  }[x.metric]();
   return x.annualUnits * reach * perUnit;
 }
 
@@ -133,14 +153,70 @@ export function sampleSize({ metric, baseline, sd, delta, designEffect: deff = 1
   return Math.ceil((Z95 + 0.841621) ** 2 * v / delta ** 2 * deff);
 }
 
-function planTest(x, m, breakEven) {
-  if (!m) return null;
+// Everyone needs time to enter the test, then time for the last deals to close.
+function planTest(x, { expected, effect }, breakEven, smallest) {
+  if (x.metric !== "rate" && !(x.sd > 0)) return null;
   // Look for a lift that pays, and don't assume a lift as large as weak evidence claims.
-  const delta = Math.max(breakEven, Math.abs(m.effect) / 2, m.expected * 0.02);
-  const perGroup = sampleSize({ metric: x.metric, baseline: m.expected * 100, sd: x.sd, delta, designEffect: designEffect(x) });
+  const delta = Math.max(breakEven, Math.abs(effect) / 2, smallest);
+  if (x.metric === "rate" && expected + delta >= 1) return null;
+  const perGroup = sampleSize({ metric: x.metric, baseline: expected * 100, sd: x.sd, delta, designEffect: designEffect(x) });
   if (!perGroup) return null;
-  return { delta, deltaLift: delta / m.expected, perGroup, weeks: Math.ceil(2 * perGroup / (x.annualUnits / 52)) };
+  const weeks = Math.ceil(2 * perGroup / (x.annualUnits / 52) + (x.lagDays || 0) / 7);
+  return { delta, deltaLift: delta / expected, perGroup, weeks };
 }
+
+// For a rate, scale by p(1-p): 90% renewal has far less room to rise than a 20% win rate.
+const typicalLift = (x, s, expected) => (s[METRICS[x.metric].prior] / 100) * (x.metric === "rate" ? expected * (1 - expected) : expected);
+
+/** The result with AI at which the workflow just covers its cost. null if no possible result does. */
+function breakEvenResult(x, expected, breakEven) {
+  const scale = x.metric === "rate" ? 100 : 1;
+  const result = (expected + (METRICS[x.metric].lowerIsBetter ? -1 : 1) * breakEven) * scale;
+  return Number.isFinite(result) && result > 0 && (x.metric !== "rate" || result <= 100) ? result : null;
+}
+
+export const LINKS = {
+  used: { label: "Sellers use it", asks: "Do most sellers with access use it every week?" },
+  behavior: { label: "They work differently", asks: "Do sellers do something they didn't do before?" },
+  outcome: { label: "Sales results move", asks: "Do results beat a fair comparison group?" },
+  pays: { label: "It pays off", asks: "Is the gain worth more than building and running it?" },
+};
+
+/** The four links from launch to money. state: yes, no, unclear or missing. */
+function valueChain(x, s, r) {
+  const used = !num(x.adoption) ? ["missing", "Not measured"]
+    : [x.adoption >= 0.75 * s.adoptionTarget ? "yes" : x.adoption >= 0.5 * s.adoptionTarget ? "unclear" : "no", `${pct(x.adoption)} weekly`];
+  const b = r.measured ? behaviorChange(x) : null;
+  const points = b && Math.round(b.diff * 100);
+  const behavior = !b ? ["missing", "Not measured"]
+    : b.low > 0 ? ["yes", `+${points} points`] : ["no", points === 0 ? "No change" : "No clear change"];
+  let outcome = ["missing", "Not measured"], pays = ["missing", "Unknown"];
+  if (r.measured) {
+    const lift = `${r.effect.lift >= 0 ? "+" : ""}${pct(100 * r.effect.lift)}`;
+    outcome = r.effect.low > 0 ? (r.causal ? ["yes", `${lift} better`] : ["unclear", "Weak evidence"])
+      : r.effect.high <= 0 ? ["no", "Got worse"] : [r.effect.effect > 0 ? "unclear" : "no", r.effect.effect > 0 ? "Not clear yet" : "No gain"];
+    const c = r.chance * 100;
+    pays = [c >= s.scaleAt && r.causal ? "yes" : c <= s.stopAt ? "no" : "unclear", `${chanceText(r.chance)} likely`];
+  }
+  return Object.fromEntries(Object.entries({ used, behavior, outcome, pays }).map(([k, [state, text]]) => [k, { state, text }]));
+}
+
+/** What to set up before launch, so the value can be shown afterwards. */
+function launchPlan(x, test, needed) {
+  const f = (v) => x.metric === "rate" ? `${v.toFixed(1)}%` : x.metric === "amount" ? usd(v) : `${v.toFixed(1)} ${x.metric}`;
+  const outcome = x.outcome ? x.outcome.toLowerCase() : "the sales result";
+  return [
+    num(x.baseMean) ? `Baseline: ${outcome} is ${f(x.baseMean)} today.${needed !== null ? ` It has to reach ${f(needed)} to cover the cost.` : " No possible result would cover the cost at this volume."}`
+      : `Record ${outcome} today, before anyone gets the workflow.`,
+    x.behavior ? `Track the behavior it should change: ${x.behavior.toLowerCase()}. It shows up weeks before the sales result does.`
+      : "Name one thing sellers should do differently, and log it. It shows up weeks before the sales result does.",
+    "Give the workflow to half the reps, chosen at random, and hold the rest back. Assign reps, not deals, because reps carry habits from one deal to the next.",
+    test ? `Plan for about ${test.perGroup.toLocaleString("en-US")} units per group, ${duration(test)}.` : "Work out the test size once you have the baseline.",
+    "Set a quality bar with sales managers, and review a sample of outputs every week.",
+  ];
+}
+
+const duration = (test) => test.weeks <= MAX_WEEKS ? `about ${test.weeks} week${test.weeks === 1 ? "" : "s"} at this volume` : "more than two years at this volume, so pick an earlier or more frequent result to measure";
 
 export function evaluate(x, settings = {}) {
   const s = { ...DEFAULT_SETTINGS, ...Object.fromEntries(Object.entries(settings).filter(([, v]) => num(v))) };
@@ -149,18 +225,21 @@ export function evaluate(x, settings = {}) {
   const perEffect = dollarsPerEffect(x, s);
   const breakEven = perEffect > 0 ? cost / perEffect : Infinity;
   const qualityFails = num(x.quality) && num(x.qualityBar) && x.quality < x.qualityBar;
-  const base = { name: x.name || "Untitled", team: x.team || "", outcome: x.outcome || "", design: x.design, designLabel: design.label, causal: design.causal, cost, breakEven, qualityFails };
+  const base = { name: x.name || "Untitled", motion: x.motion || "", behavior: x.behavior || "", outcome: x.outcome || "", design: x.design, designLabel: design.label, causal: design.causal, cost, breakEven, qualityFails };
 
   if (!isMeasured(x)) {
-    return { ...base, measured: false, reported: null, value: null, net: null, netLow: null, netHigh: null, chance: null, atStake: null, test: null, decision: "test",
-      reason: "Nothing has been measured yet, so there is no value to report.",
-      next: "Record a baseline and set aside a comparison group before rolling out further.", flags: [] };
+    const expected = num(x.baseMean) ? x.baseMean / (x.metric === "rate" ? 100 : 1) : null;
+    const test = expected ? planTest(x, { expected, effect: 0 }, breakEven, typicalLift(x, s, expected)) : null;
+    const needed = expected ? breakEvenResult(x, expected, breakEven) : null;
+    const r = { ...base, measured: false, reported: null, value: null, net: null, netLow: null, netHigh: null, chance: null, atStake: null, test, breakEvenResult: needed, decision: "test",
+      reason: "Its effect on sales hasn't been measured yet, so there is no value to report.",
+      next: test ? `Before rolling out, hold back half the reps at random and plan for about ${test.perGroup.toLocaleString("en-US")} units per group (${duration(test)}).` : "Before rolling out, record a baseline and hold back half the reps at random.",
+      plan: launchPlan(x, test, needed), flags: [] };
+    return { ...r, chain: valueChain(x, s, r) };
   }
 
   const m = measuredEffect(x);
-  // For a rate, scale by p(1-p): 90% renewal has far less room to rise than a 20% win rate.
-  const room = x.metric === "rate" ? m.expected * (1 - m.expected) : m.expected;
-  const prior = (s[METRICS[x.metric].prior] / 100) * room;
+  const prior = typicalLift(x, s, m.expected);
   const biasSd = design.bias * prior;
   // Start from "no effect", then move toward the measurement as far as its quality allows.
   const trust = prior ** 2 / (prior ** 2 + m.se ** 2 + biasSd ** 2);
@@ -172,7 +251,7 @@ export function evaluate(x, settings = {}) {
   const valueSd = perEffect * effectSd;
   const net = value - cost;
   const chance = valueSd > 0 ? normalCdf(net / valueSd) : net > 0 ? 1 : 0;
-  const test = planTest(x, m, breakEven);
+  const test = planTest(x, m, breakEven, m.expected * 0.02);
 
   // With a test of everyone offered the tool, low use dilutes the result.
   // Assumes new users would gain as much as today's users.
@@ -180,12 +259,15 @@ export function evaluate(x, settings = {}) {
   const netIfAdopted = !design.perUser && lowAdoption ? value * (s.adoptionTarget / x.adoption) - cost : null;
   const fixable = lowAdoption && x.adoption < 0.75 * s.adoptionTarget && netIfAdopted > 0;
 
-  const { decision, reason, next } = decide({ x, s, design, chance, reported, cost, net, netIfAdopted, fixable, qualityFails, test });
+  const change = behaviorChange(x);
+  const sameHabits = change !== null && change.low <= 0;
+  const { decision, reason, next } = decide({ x, s, design, chance, reported, cost, netIfAdopted, fixable, qualityFails, sameHabits, test });
   const r = { ...base, measured: true, effect: m, trust, credibleEffect: effect, credibleLift: effect / m.expected,
     reported, value, valueSd, net, netLow: net - Z95 * valueSd, netHigh: net + Z95 * valueSd, chance,
     returnPerDollar: cost > 0 ? value / cost : null,
     paybackMonths: x.oneTimeCost > 0 && value > x.runCost ? 12 * x.oneTimeCost / (value - x.runCost) : null,
-    atStake: valueOfKnowing(net, valueSd), netIfAdopted, test, decision, reason, next };
+    atStake: valueOfKnowing(net, valueSd), netIfAdopted, test, breakEvenResult: breakEvenResult(x, m.expected, breakEven), decision, reason, next };
+  r.chain = valueChain(x, s, r);
   r.flags = findFlags(x, r, s);
   return r;
 }
@@ -199,17 +281,17 @@ const pct = (n) => `${Math.round(n)}%`;
 export const chanceText = (c) => c > 0.99 ? "over 99%" : c < 0.01 ? "under 1%" : pct(c * 100);
 
 const WEAKNESS = {
-  matched: "People who choose to use a tool often do better anyway, even next to similar non-users.",
+  matched: "Sellers who choose to use a tool often do better anyway, even next to similar sellers who don't.",
   prepost: "Without a comparison group, other changes over the same period could explain it.",
-  users: "People who choose to use a tool often do better anyway, and there's no fair comparison group.",
+  users: "Sellers who choose to use a tool often do better anyway, and there's no fair comparison group.",
   survey: "People tend to misjudge how much time a tool saves them.",
 };
 
-function decide({ x, s, design, chance, reported, cost, net, netIfAdopted, fixable, qualityFails, test }) {
+function decide({ x, s, design, chance, reported, cost, netIfAdopted, fixable, qualityFails, sameHabits, test }) {
   const c = chance * 100;
   const runTest = test
-    ? `Run a randomized test with about ${test.perGroup.toLocaleString("en-US")} units per group (${test.weeks <= MAX_WEEKS ? `about ${test.weeks} week${test.weeks === 1 ? "" : "s"} at this volume` : "more than two years at this volume, so pick a faster-moving metric"}).`
-    : "Run a randomized test.";
+    ? `Give it to half the reps at random, with about ${test.perGroup.toLocaleString("en-US")} units per group (${duration(test)}).`
+    : "Give it to half the reps at random and compare.";
   const odds = `The chance it covers its cost is ${chanceText(chance)}`;
 
   if (design.causal && c <= s.stopAt && !fixable) {
@@ -225,7 +307,10 @@ function decide({ x, s, design, chance, reported, cost, net, netIfAdopted, fixab
     return { decision: "scale", reason: `The evidence is sound. ${odds}.`, next: "Fund the full rollout and keep a small holdout to check the lift lasts." };
   }
   if (fixable) {
-    return { decision: "iterate", reason: `${odds} today, but only ${pct(x.adoption)} use it weekly. At ${pct(s.adoptionTarget)} it would net about ${usd(netIfAdopted)} a year if new users gain as much as current ones.`, next: "Find out why people skip it, fix that, and measure again." };
+    return { decision: "iterate", reason: `${odds} today, but only ${pct(x.adoption)} use it weekly. At ${pct(s.adoptionTarget)} it would net about ${usd(netIfAdopted)} a year if new users gain as much as current ones.`, next: "Ask sellers why they skip it, fix that, and measure again." };
+  }
+  if (sameHabits) {
+    return { decision: "iterate", reason: `Sellers have it, but they don't clearly work differently${x.behavior ? ` (${x.behavior.toLowerCase()}: ${pct(x.behaviorAi)} with AI, ${pct(x.behaviorBase)} without)` : ""}. A longer test won't change that.`, next: "Watch a few sellers use it, move it to the point in the deal where they need it, and measure the behavior again before the sales result." };
   }
   if (!design.causal) {
     return { decision: "test", reason: `The reported ${usd(reported)} rests on weak evidence. ${WEAKNESS[x.design]}`, next: runTest };
@@ -244,30 +329,33 @@ function findFlags(x, r, s) {
     const z = (x.aiN - n * p) / Math.sqrt(n * p * (1 - p));
     if (Math.abs(z) > 3.29) flags.push({ title: "Groups are the wrong size", detail: `The test planned ${pct(x.aiShare)} with AI but got ${pct(100 * x.aiN / n)}. Assignment or tracking may be broken, so check that before trusting the result.` });
   }
-  if (x.clusterSize > 1 && !num(x.icc)) flags.push({ title: "Uncertainty is understated", detail: "Units are grouped by rep or account, but how alike they are isn't set. Enter it to widen the range." });
-  if (x.metric === "hours") flags.push({ title: "Time saved isn't money yet", detail: `Counts ${pct(s.realization)} of saved hours as productive. Check what people did with the time.` });
+  if (x.clusterSize > 1 && !num(x.icc)) flags.push({ title: "Uncertainty is understated", detail: "Units are grouped by rep, but how alike they are isn't set. Enter it to widen the range." });
+  if (x.metric === "hours") flags.push({ title: "Time saved isn't money yet", detail: `Counts ${pct(s.realization)} of saved hours as productive. Check whether sellers spent the time with customers.` });
+  if (x.metric === "days") flags.push({ title: "Small by design", detail: "A shorter cycle only counts as revenue that starts sooner. If sellers also close more deals, measure that as a win rate." });
+  if (!num(x.behaviorAi)) flags.push({ title: "Behavior not tracked", detail: "You can't tell whether the workflow changed how sellers work, so a good or bad result is hard to explain." });
+  if (x.metric === "rate" && !(x.clusterSize > 1) && r.causal) flags.push({ title: "Check how groups were assigned", detail: "If whole reps got the workflow, enter units per rep. Otherwise the range is too narrow." });
   if (r.qualityFails) flags.push({ title: "Below the quality bar", detail: `${pct(x.quality)} of outputs pass, and the bar is ${pct(x.qualityBar)}.` });
-  if (!num(x.quality)) flags.push({ title: "No quality check", detail: "There's no pass rate for the AI's output, so errors could be hiding behind the lift." });
+  if (!num(x.quality)) flags.push({ title: "No quality check", detail: "There's no pass rate for what the AI gives sellers, so errors could be hiding behind the lift." });
   if (num(x.adoption) && x.adoption < s.adoptionTarget / 2) flags.push({ title: "Low use", detail: `${pct(x.adoption)} use it weekly.` });
   return flags;
 }
 
-export function analyze(initiatives, settings = {}) {
+export function analyze(workflows, settings = {}) {
   const s = { ...DEFAULT_SETTINGS, ...Object.fromEntries(Object.entries(settings).filter(([, v]) => num(v))) };
   const rows = [];
   const invalid = [];
-  initiatives.forEach((x, index) => {
-    const errors = validateInitiative(x);
-    if (errors.length) invalid.push({ index, name: x.name || `Initiative ${index + 1}`, errors });
+  workflows.forEach((x, index) => {
+    const errors = validateWorkflow(x);
+    if (errors.length) invalid.push({ index, name: x.name || `Workflow ${index + 1}`, errors });
     else rows.push({ index, ...evaluate(x, s) });
   });
 
-  // Two tools can't both claim the same win. The largest counts in full, the rest in part.
+  // Two workflows can't both claim the same win. The largest counts in full, the rest in part.
   const groups = new Map();
   for (const r of rows) {
     r.counted = 1;
     if (!r.measured || r.value <= 0 || !r.outcome.trim()) continue;
-    const key = `${r.team}|${r.outcome}`.trim().toLowerCase();
+    const key = `${r.motion}|${r.outcome}`.trim().toLowerCase();
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   for (const g of groups.values()) {
@@ -275,7 +363,7 @@ export function analyze(initiatives, settings = {}) {
     g.sort((a, b) => b.value - a.value);
     g.forEach((r, i) => {
       if (i > 0) r.counted = s.overlap / 100;
-      r.flags.push({ title: "Shares credit", detail: `${g.filter((o) => o !== r).map((o) => o.name).join(" and ")} also claims ${r.outcome.toLowerCase()} for the same team.${i > 0 ? ` The portfolio total counts ${pct(s.overlap)} of this value.` : ""}` });
+      r.flags.push({ title: "Shares credit", detail: `${g.filter((o) => o !== r).map((o) => o.name).join(" and ")} also claims ${r.outcome.toLowerCase()} in the same sales motion.${i > 0 ? ` The total counts ${pct(s.overlap)} of this value.` : ""}` });
     });
   }
 
@@ -290,6 +378,7 @@ export function analyze(initiatives, settings = {}) {
     netLow: value - cost - Z95 * sd, netHigh: value - cost + Z95 * sd,
     returnPerDollar: cost > 0 ? value / cost : null,
     spendByDecision: Object.fromEntries(Object.keys(DECISIONS).map((d) => [d, costOf(d)])),
+    reach: Object.fromEntries(Object.keys(LINKS).map((k) => [k, rows.filter((r) => r.chain[k].state === "yes").length])),
     provenShare: cost > 0 ? costOf("scale") / cost : null,
   };
   const order = Object.keys(DECISIONS);
@@ -300,13 +389,17 @@ export function analyze(initiatives, settings = {}) {
   return { rows, invalid, portfolio, testQueue, summary: summarize(rows, portfolio, testQueue), settings: s };
 }
 
-/** A short readout for a CRO or CFO, in plain text. */
+/** A short readout for sales, product and finance leaders, in plain text. */
 export function summarize(rows, p, testQueue) {
   if (!rows.length) return "";
   const lines = [
-    `AI portfolio readout: ${p.count} initiative${p.count === 1 ? "" : "s"}, ${usd(p.cost)} a year`,
+    `AI workflows for Sales: ${p.count} workflow${p.count === 1 ? "" : "s"}, ${usd(p.cost)} a year to build and run`,
     "",
-    `Teams report ${usd(p.reported)} a year in value. The evidence supports about ${usd(p.value)}, or ${usd(p.net)} after costs (95% range ${usd(p.netLow)} to ${usd(p.netHigh)}).`,
+    rows.some((r) => r.measured)
+      ? `Taken at face value, they bring in ${usd(p.reported)} a year. The evidence supports about ${usd(p.value)}, or ${usd(p.net)} after costs (95% range ${usd(p.netLow)} to ${usd(p.netHigh)}).`
+      : "None has been measured against a comparison yet, so there is no value to report.",
+    "",
+    `Of ${p.count}: ${p.reach.used} used by most sellers, ${p.reach.behavior} changed how sellers work, ${p.reach.outcome} moved a sales result against a fair comparison, ${p.reach.pays} likely to pay off.`,
   ];
   for (const [key, d] of Object.entries(DECISIONS)) {
     const list = rows.filter((r) => r.decision === key);

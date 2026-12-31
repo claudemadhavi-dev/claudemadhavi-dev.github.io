@@ -1,0 +1,15 @@
+Made-up example. AI workflows the product team built for Sales, for the quarterly review.
+
+1. Next-step deal coach (new business)
+Suggests the next step on open deals. We picked half the reps at random to get it. Deal-level data is in deal-coach-test.csv. It should get sellers to book the next meeting before a call ends, which is the next_meeting_booked column. The goal is win rate. If everyone had it, it would touch about 9,000 opportunities a year. An average win is $21,000 in yearly subscription revenue, and deals take about 75 days to close. The product team spent $380,000 building it, and it costs $420,000 a year to run. 68% of reps with access use it weekly. Sales managers approved 88% of its suggestions in the last review. We want at least 85%.
+
+2. Account research brief (prospecting)
+Reps who use it book meetings on 6.9% of accounts (5,200 accounts). Reps who don't book 5.1% (6,100 accounts). It was opt-in. We work 60,000 accounts a year, and a meeting is worth about $3,800 in yearly revenue. $540,000 a year to run and $80,000 to build. 46% use it weekly. 86% of its research passes review against a bar of 85%.
+
+3. Proposal drafting (new business)
+Sellers told us it saves 3 hours a proposal. Product analytics show 2,300 drafts generated last quarter. $230,000 a year to run, $120,000 to build. 24% of sellers use it weekly.
+
+4. Inbound lead follow-up (prospecting)
+Launches next quarter. Drafts a reply within minutes so that leads get contacted within the hour. Today 11% of inbound leads turn into meetings. We get 48,000 leads a year, and a meeting from one is worth about $2,600 in yearly revenue. $190,000 a year to run and $220,000 to build. Leads usually book within two weeks.
+
+Gross margin is 78%. A loaded seller hour costs us $95.

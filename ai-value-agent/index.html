@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Value Intelligence Agent · Madhavi Adusumilli</title>
-<meta name="description" content="Find out which AI investments create business value, how strong the evidence is, and which to scale, iterate, test or stop.">
+<meta name="description" content="Show the value of the AI workflows you build for a sales team: who uses them, what sellers do differently, which sales results move, and what that is worth.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -21,35 +21,35 @@
 <main class="wrap">
   <section class="intro">
     <h1>AI Value Intelligence Agent</h1>
-    <p>Which AI investments create business value? Enter what each one costs and what you measured. You'll see how much of the reported value holds up, and which to scale, iterate, test or stop.</p>
-    <p class="note" id="sample-note">You're looking at a made-up company. <button type="button" class="link" id="clear">Start with my own initiatives</button></p>
+    <p>Your product team builds AI workflows for Sales. Which ones create value? This follows each workflow from seller use, to what sellers do differently, to sales results, to dollars after costs. Then it recommends which to scale, iterate, test or stop.</p>
+    <p class="note" id="sample-note">You're looking at a made-up company that sells agreement software by subscription. <button type="button" class="link" id="clear">Start with my own workflows</button></p>
   </section>
 
   <div id="results" aria-live="off"></div>
 
-  <section aria-labelledby="h-init" id="inputs">
-    <h2 id="h-init">AI initiatives</h2>
-    <p class="hint">A unit is whatever you measured: a deal, an account, a ticket, or one rep for one week. If nothing has been measured, leave the results blank.</p>
-    <div id="initiatives"></div>
+  <section aria-labelledby="h-flows" id="inputs">
+    <h2 id="h-flows">AI workflows</h2>
+    <p class="hint">A unit is whatever you measured: a deal, an account, a renewal, or one rep for one week. If a workflow hasn't launched, enter only today's result without AI, and you'll get a plan for measuring it.</p>
+    <div id="workflows"></div>
     <div class="actions">
-      <button type="button" class="btn" id="add">Add an initiative</button>
+      <button type="button" class="btn" id="add">Add a workflow</button>
       <button type="button" class="btn" id="download">Download as JSON</button>
     </div>
   </section>
 
   <section aria-labelledby="h-set">
     <h2 id="h-set">Assumptions</h2>
-    <p class="hint">These apply to every initiative. Agree on them with Finance before anyone sees the results.</p>
+    <p class="hint">These apply to every workflow. Agree on them with Finance and Sales before anyone sees the results.</p>
     <div class="fields" id="settings"></div>
   </section>
 
   <section aria-labelledby="h-how">
     <h2 id="h-how">How it decides</h2>
     <div class="how">
-      <div><h3>1. Measure the lift</h3><p>It compares results with and without AI, and works out the sampling error. Deals from the same rep count for less than independent ones.</p></div>
-      <div><h3>2. Discount weak evidence</h3><p>Every estimate starts at zero and moves toward the measured lift. A large randomized test moves it almost all the way. A survey barely moves it.</p></div>
-      <div><h3>3. Turn it into money</h3><p>Lift becomes gross profit or productive hours at full rollout, minus running cost and a share of the build cost.</p></div>
-      <div><h3>4. Recommend</h3><p>It looks at the chance of covering the cost, whether output quality meets your bar, and how many people use it.</p></div>
+      <div><h3>1. Follow the chain</h3><p>It checks use, then seller behavior, then sales results against a comparison group. Deals from the same rep count for less than independent ones.</p></div>
+      <div><h3>2. Discount weak evidence</h3><p>Every estimate starts at zero and moves toward the measured lift. A large randomized test moves it almost all the way. Asking sellers how much time they saved barely moves it.</p></div>
+      <div><h3>3. Turn it into money</h3><p>Lift becomes gross profit on subscription revenue, or productive selling hours, minus running cost and a share of the product team's build cost.</p></div>
+      <div><h3>4. Recommend</h3><p>It looks at the chance of covering the cost, whether quality meets your bar, how many sellers use it, and whether they work differently.</p></div>
     </div>
     <details class="table-view"><summary>How much each kind of evidence counts</summary><div class="scroll" id="evidence"></div>
       <p class="hint">The possible bias for each design is a judgment call, set in one place in the code. Replace it with your own record of how early estimates compared with later randomized tests.</p></details>
@@ -57,7 +57,7 @@
 
   <footer>
     <p>Everything runs in your browser. Your numbers are saved on this device only and aren't sent anywhere.</p>
-    <p>The Claude agent version reads business cases and experiment data for you, and answers follow-up questions. <a href="https://github.com/claudemadhavi-dev/claudemadhavi-dev.github.io/tree/main/ai-value-agent">Code and the Claude agent on GitHub</a></p>
+    <p>The Claude agent version reads workflow briefs and CRM exports for you, and answers follow-up questions. <a href="https://github.com/claudemadhavi-dev/claudemadhavi-dev.github.io/tree/main/ai-value-agent">Code and the Claude agent on GitHub</a></p>
   </footer>
 </main>
 <noscript><p class="wrap">This tool needs JavaScript.</p></noscript>
